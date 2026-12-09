@@ -791,9 +791,107 @@ export function parseBackup(json) {
   return next;
 }
 
-export function applyBackup(next) {
-  replaceAll(next);
+/**
+ * Add a backup on top of `base`. Nothing in `base` is changed or removed:
+ * - anything it already has (same id) is skipped,
+ * - a habit with the same name, a book with the same title and author, or a schedule for the same thing
+ *   at the same time counts as the one already here, and the backup's entries for it are added to that one,
+ * - the running timer and settings stay as they are (an empty device takes the backup's week start).
+ * Returns { merged, added: { habits, logs, practices, books, schedules }, kept }.
+ */
+function mergeInto(base, incoming) {
+  const merged = structuredClone(base);
+  const added = { habits: 0, logs: 0, practices: 0, books: 0, schedules: 0 };
+  let kept = 0;
+  const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  // Each map turns a backup id into the id it has here.
+  const habitIds = new Map();
+  const bookIds = new Map();
+  const scheduleIds = new Map();
+  const intervalIds = new Map();
+  const take = (kind, item, ids, isSame) => {
+    const found = merged[kind].find((x) => x.id === item.id) || merged[kind].find(isSame);
+    if (found) {
+      ids.set(item.id, found.id);
+      kept += 1;
+      return;
+    }
+    ids.set(item.id, item.id);
+    merged[kind].push(item);
+    added[kind] += 1;
+  };
+
+  // Break patterns: add ones with new numbers (but not a default this device deleted).
+  for (const i of incoming.intervals) {
+    const found = merged.intervals.find((x) => x.every === i.every && x.rest === i.rest);
+    if (found) intervalIds.set(i.id, found.id);
+    else if (!DEFAULT_INTERVALS.some((d) => d.id === i.id)) {
+      const item = { ...i, id: merged.intervals.some((x) => x.id === i.id) ? uid() : i.id };
+      merged.intervals.push(item);
+      intervalIds.set(i.id, item.id);
+    }
+  }
+  for (const h of incoming.habits) {
+    const timer = { ...h.timer, intervalId: intervalIds.get(h.timer.intervalId) || '' };
+    take('habits', { ...h, timer }, habitIds, (x) => same(x.name, h.name));
+  }
+  for (const b of incoming.books) {
+    take('books', { ...b }, bookIds, (x) => same(x.title, b.title) && same(x.author, b.author));
+  }
+  const slot = (s) => [
+    s.habitId || `practice:${s.practiceType}`, s.repeat,
+    s.repeat === 'weekly' ? `${s.days.join(',')}~${s.until}` : s.date, s.time,
+  ].join('|');
+  for (const s of incoming.schedules) {
+    const item = { ...s, days: [...s.days], habitId: s.habitId ? habitIds.get(s.habitId) : null };
+    take('schedules', item, scheduleIds, (x) => slot(x) === slot(item));
+  }
+  const scheduleRef = (id) => (id ? scheduleIds.get(id) || id : null);
+  const logIds = new Set(merged.logs.map((l) => l.id));
+  for (const l of incoming.logs) {
+    if (logIds.has(l.id)) {
+      kept += 1;
+      continue;
+    }
+    merged.logs.push({
+      ...l,
+      habitId: habitIds.get(l.habitId),
+      bookId: l.bookId ? bookIds.get(l.bookId) || null : null,
+      scheduleId: scheduleRef(l.scheduleId),
+    });
+    added.logs += 1;
+  }
+  const practiceIds = new Set(merged.practices.map((p) => p.id));
+  for (const p of incoming.practices) {
+    if (practiceIds.has(p.id)) {
+      kept += 1;
+      continue;
+    }
+    merged.practices.push({ ...p, scheduleId: scheduleRef(p.scheduleId) });
+    added.practices += 1;
+  }
+  const wasEmpty = ['habits', 'logs', 'practices', 'books', 'schedules'].every((k) => base[k].length === 0);
+  if (wasEmpty) merged.settings.weekStart = incoming.settings.weekStart;
+  return { merged, added, kept };
+}
+
+/** What adding a backup would do: { added: { habits, logs, practices, books, schedules }, kept }. */
+export function previewMerge(next) {
+  const { added, kept } = mergeInto(data, next);
+  return { added, kept };
+}
+
+/** Add a backup on top of this device's data (see mergeInto). Returns the counts and an undo. */
+export function mergeBackup(next) {
+  const before = structuredClone(data);
+  const { merged, added, kept } = mergeInto(data, next);
+  replaceAll(merged);
   commit();
+  const undo = () => {
+    replaceAll({ ...before, timer: data.timer }); // keep a timer started since
+    commit();
+  };
+  return { added, kept, undo };
 }
 
 export function eraseAll() {

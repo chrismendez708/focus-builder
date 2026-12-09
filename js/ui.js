@@ -22,6 +22,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   book: '<path d="M5 19.5V5a2.5 2.5 0 0 1 2.5-2.5H19v15H7.5A2.5 2.5 0 0 0 5 20a2.5 2.5 0 0 0 2.5 2.5H19"/>',
   skip: '<path d="M6 5.5l9 6.5-9 6.5z"/><path d="M18 5.5v13"/>',
+  pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor"/>',
 };
 
 export const icon = (name, className = '') =>

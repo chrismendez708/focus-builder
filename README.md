@@ -26,6 +26,8 @@ keeps your data on your device.
   - When time's up it stops and asks you to save, or asks the next time you open the app. Only
     focus time is logged, not breaks.
   - Each habit remembers how you last started it. Set its default under **Timer** in the habit.
+  - **Pop out** (Chrome or Edge on a computer): the button on the timer bar or on the focus screen
+    opens a small window that stays on top of other apps, with the time, pause and **Skip break**.
 - **Calendar**: a square for every day, colored in when you did your habits (brighter = more).
   - **Month** shows the dates and the time spent each day. It goes up to a year ahead.
   - **Year** zooms out to a GitHub-style overview of whole years. Click a month name to zoom back in.
@@ -85,7 +87,13 @@ work offline, so use it only for trying things out.
 
 Everything is saved in the browser's storage on the device you use; nothing is uploaded. Each
 device (and each web address) keeps its own separate data — your phone and computer don't sync.
-Use **Habits → Export** now and then, and **Import** to restore or move your data to another device.
+Use **Habits → Export** now and then to keep a backup.
+
+**Import** adds a backup on top of what's on the device: anything new is added, and nothing already
+there is changed or removed. A habit with the same name counts as the same habit (so its entries join
+it), and the same goes for a book with the same title and author. To combine two devices, export on
+one and import on the other. Deleting something on one device doesn't delete it on the other, so
+delete it on both, or the next import brings it back.
 
 ## Files
 
@@ -99,6 +107,7 @@ Use **Habits → Export** now and then, and **Import** to restore or move your d
 | `js/sheets.js` | Pop-up forms: habit, entry, practice, schedule, book, day view, timer start, focus timer |
 | `js/views/*.js` | The five tabs, plus shared pieces (habit rows, scheduled items, day details, timer rounds) |
 | `js/sound.js` | The timer's chimes |
+| `js/pip.js` | The pop-out timer window |
 | `js/ui.js` | Icons, pop-up sheets, confirm dialogs, toasts |
 | `js/utils.js` | Dates, time formatting and small helpers |
 | `sw.js` | Offline support (update its file list and version when adding files) |

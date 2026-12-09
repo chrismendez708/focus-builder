@@ -9,6 +9,7 @@ import {
 import { icon, toast, refreshLiveSheets, closeSheet, isSheetOpen } from './ui.js';
 import { esc, fmtMin, todayKey } from './utils.js';
 import { unlockSound, onSoundReady, scheduleChime, quietSound } from './sound.js';
+import { canPopOut, isPoppedOut, popOutDoc, renderPopOut, setPopOutHooks, togglePopOut } from './pip.js';
 import * as sheets from './sheets.js';
 import { fx, appState, SUGGESTED_HABITS, timerSubject, timerClock, roundFills } from './views/shared.js';
 import * as today from './views/today.js';
@@ -76,6 +77,7 @@ function renderTimerBar() {
       <span class="tb-name">${state}${esc(subject.book ? subject.book.title : subject.name)}</span>
       <span class="tb-clock" data-timer-clock>${timerClock(phase)}</span>
     </button>
+    ${canPopOut() ? `<button type="button" class="icon-btn" data-action="timer:pip" aria-pressed="${isPoppedOut()}" aria-label="Pop-out timer" title="${isPoppedOut() ? 'Close the pop-out timer' : 'Pop out: a small timer window that stays on top'}">${icon('pip')}</button>` : ''}
     ${t.ended ? '' : `<button type="button" class="icon-btn" data-action="timer:toggle" aria-label="${running ? 'Pause' : 'Resume'} timer">${icon(running ? 'pause' : 'play')}</button>`}
     <button type="button" class="btn sm primary" data-action="timer:finish">${t.ended ? 'Save' : 'Finish'}</button>`;
 }
@@ -88,12 +90,13 @@ function updateClocks() {
   const subject = timerSubject(t);
   const phase = subject ? timerPhase(t) : null;
   const text = phase ? timerClock(phase) : '';
-  document.querySelectorAll('[data-timer-clock]').forEach((el) => { el.textContent = text; });
+  const docs = [document, popOutDoc()].filter(Boolean);
+  docs.forEach((doc) => doc.querySelectorAll('[data-timer-clock]').forEach((el) => { el.textContent = text; }));
   if (phase?.countdown) {
     const fills = roundFills(t.plan, phase);
-    document.querySelectorAll('[data-timer-rounds]').forEach((el) => {
+    docs.forEach((doc) => doc.querySelectorAll('[data-timer-rounds]').forEach((el) => {
       el.querySelectorAll('b').forEach((b, i) => { b.style.width = `${((fills[i] || 0) * 100).toFixed(2)}%`; });
-    });
+    }));
   }
   document.title = subject ? `${text}${phase.kind === 'break' ? ' · Break' : ''} · ${subject.name}` : 'Focus Builder';
   watchPhase(phase);
@@ -125,6 +128,7 @@ function watchPhase(phase) {
   if (!skipped) navigator.vibrate?.(phase.kind === 'break' ? [80, 60, 80] : 160);
   renderTimerBar();
   refreshLiveSheets();
+  renderPopOut();
   syncAlarm();
 }
 
@@ -141,6 +145,15 @@ function syncAlarm() {
   scheduleChime(next, phase.remainingMs);
 }
 onSoundReady(syncAlarm);
+
+// The pop-out timer ticks the clocks itself (a hidden tab's timers slow down), and its button shows when it's open.
+setPopOutHooks({
+  tick: updateClocks,
+  change: () => {
+    renderTimerBar();
+    refreshLiveSheets();
+  },
+});
 
 // Browsers allow sound only after a tap, so taps wake it while a count-down is running or about to start.
 const wakeSound = (e) => {
@@ -285,6 +298,7 @@ const ACTIONS = {
   'timer:skip': () => skipBreak(),
   'timer:finish': () => sheets.openTimerFinish(),
   'timer:focus': () => sheets.openFocus(),
+  'timer:pip': () => togglePopOut(),
   'book:new': () => sheets.openBookForm(),
   'book:open': (el) => sheets.openBookSheet(el.dataset.id),
   'book:edit': (el) => {
@@ -336,6 +350,7 @@ subscribe(({ saved, outdated }) => {
   if (!data.timer) closeSheet('focus');
   render();
   refreshLiveSheets();
+  renderPopOut();
   syncTicker();
   syncAlarm();
   if (saved) return;

@@ -18,6 +18,7 @@ import {
   ACCENT, GOLD, habitRow, practiceCard, agendaList, scheduleSubject, scheduleWhen, timerSubject, timerClock, timerRounds,
   shortDate,
 } from './views/shared.js';
+import { canPopOut, isPoppedOut } from './pip.js';
 
 // ---------- Form helpers
 const field = (form, name) => form.elements.namedItem(name);
@@ -661,7 +662,10 @@ export function openFocus() {
           ${t.ended ? '' : `<button type="button" class="btn square" data-action="timer:toggle" aria-label="${running ? 'Pause' : 'Resume'}">${icon(running ? 'pause' : 'play')}</button>`}
           <button type="button" class="btn primary" data-action="timer:finish">${t.ended ? 'Save' : 'Finish'}</button>
         </div>
-        ${onBreak ? `<button type="button" class="text-btn focus-skip" data-action="timer:skip">${icon('skip')} Skip break</button>` : ''}
+        ${onBreak || canPopOut() ? `<div class="focus-links">
+          ${onBreak ? `<button type="button" class="text-btn" data-action="timer:skip">${icon('skip')} Skip break</button>` : ''}
+          ${canPopOut() ? `<button type="button" class="text-btn" data-action="timer:pip" title="A small timer window that stays on top of other apps">${icon('pip')} ${isPoppedOut() ? 'Close pop-out' : 'Pop out'}</button>` : ''}
+        </div>` : ''}
       </div>`;
     },
     onMount: () => wakeLock.acquire(),

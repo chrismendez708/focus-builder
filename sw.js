@@ -1,7 +1,7 @@
 // Service worker: lets Focus Builder open with no internet connection.
 // Strategy: try the network first (so updates show up right away), fall back to the saved copy.
 // When you add or rename a file, add it to FILES and bump the version in CACHE.
-const CACHE = 'focus-builder-v4';
+const CACHE = 'focus-builder-v5';
 const FILES = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const FILES = [
   './js/utils.js',
   './js/ui.js',
   './js/sound.js',
+  './js/pip.js',
   './js/sheets.js',
   './js/views/shared.js',
   './js/views/today.js',

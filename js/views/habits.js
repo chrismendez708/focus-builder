@@ -1,6 +1,6 @@
 // Habits: stats for each habit, plus settings, installing the app, and backups.
 import {
-  data, habitDays, habitStreaks, setSetting, backupJSON, markBackup, parseBackup, applyBackup, eraseAll,
+  data, habitDays, habitStreaks, setSetting, backupJSON, markBackup, parseBackup, previewMerge, mergeBackup, eraseAll,
 } from '../store.js';
 import { esc, todayKey, addDays, parseKey, fmtMin, fmtMinShort, weekdayName, plural } from '../utils.js';
 import { icon, confirmDialog, toast } from '../ui.js';
@@ -116,7 +116,7 @@ function backupCard() {
     : 'never';
   return `<section class="card">
     <h2 class="card-title">Your data</h2>
-    <p class="muted small">Everything is saved on this device only — nothing is uploaded. Each device keeps its own data, so use a backup to move it to another phone or computer.</p>
+    <p class="muted small">Everything is saved on this device only — nothing is uploaded. Each device keeps its own data. To bring another device’s data here, export it there and import it here: Import adds what’s new and never changes or removes anything already here.</p>
     <p class="small backup-last">Last backup: <b>${lastText}</b></p>
     <div class="btn-row">
       <button type="button" class="btn" data-action="data:export">${icon('download')} Export</button>
@@ -161,22 +161,27 @@ async function importFlow(input) {
     toast(err.message || 'Couldn’t read that file.');
     return;
   }
-  const parts = [
-    plural(next.habits.length, 'habit'),
-    plural(next.logs.length, 'habit entry', 'habit entries'),
-    plural(next.practices.length, 'practice'),
-  ];
-  if (next.books.length) parts.push(plural(next.books.length, 'book'));
-  if (next.schedules.length) parts.push(plural(next.schedules.length, 'scheduled item'));
+  // Import adds on top: what this device already has stays exactly as it is.
+  const { added, kept } = previewMerge(next);
+  const parts = [];
+  if (added.habits) parts.push(plural(added.habits, 'habit'));
+  if (added.logs) parts.push(plural(added.logs, 'habit entry', 'habit entries'));
+  if (added.practices) parts.push(plural(added.practices, 'practice'));
+  if (added.books) parts.push(plural(added.books, 'book'));
+  if (added.schedules) parts.push(plural(added.schedules, 'scheduled item'));
+  if (!parts.length) {
+    toast('Nothing new in that backup. This device already has all of it.');
+    return;
+  }
+  const what = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
   const ok = await confirmDialog({
-    title: 'Replace your data with this backup?',
-    message: `It has ${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}. Everything currently in the app will be replaced.`,
-    confirmText: 'Replace',
-    danger: true,
+    title: 'Add this backup?',
+    message: `It adds ${what}.${kept ? ` ${plural(kept, 'thing')} in it ${kept === 1 ? 'is' : 'are'} already here and ${kept === 1 ? 'is' : 'are'} skipped.` : ''} Nothing on this device is changed or removed.`,
+    confirmText: 'Add',
   });
   if (!ok) return;
-  applyBackup(next);
-  toast('Backup restored');
+  const { undo } = mergeBackup(next);
+  toast(`Added ${what}`, { actionText: 'Undo', onAction: undo });
 }
 
 async function eraseFlow() {

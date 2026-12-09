@@ -723,7 +723,34 @@ input:focus, select:focus, textarea:focus { border-color: rgba(95, 183, 162, 0.7
 .focus-rounds i { flex: 1 1 0; min-width: 6px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
 .focus-rounds b { display: block; height: 100%; background: var(--c); transition: width 1s linear; }
 .focus.on-break .focus-clock, .focus.on-break .focus-state { color: var(--muted); }
-.focus-skip { margin-top: 10px; }
+.focus-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; margin-top: 10px; }
+
+/* Pop-out timer: a small window that stays on top of other apps (Chrome and Edge on computers) */
+body.pip { min-height: 100vh; display: flex; overflow: hidden; user-select: none; }
+.pip-timer {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  padding: 10px 14px 12px; text-align: center;
+}
+.pip-name { display: flex; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; font-weight: 600; color: var(--muted); }
+.pip-name span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pip-clock {
+  font-size: clamp(30px, min(21vw, 30vh), 110px); font-weight: 700;
+  line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+}
+.pip-timer .focus-rounds { width: min(240px, 82vw); margin: 2px 0 3px; }
+.pip-state { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--c); }
+.pip-timer.on-break .pip-clock, .pip-timer.on-break .pip-state { color: var(--muted); }
+.pip-actions { display: flex; gap: 8px; margin-top: 8px; }
+.pip-btn {
+  display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
+  border: 0; border-radius: var(--r); background: var(--c); color: var(--ink);
+}
+.pip-btn.quiet { background: var(--surface-3); color: var(--text); }
+.pip-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
+@media (hover: hover) {
+  .pip-btn:hover { filter: brightness(1.08); }
+}
 
 /* ---------- Timer bar, navigation, toasts */
 .timerbar {
@@ -747,6 +774,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(95, 183, 162, 0.7
 .tb-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-clock { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .timerbar .icon-btn { background: rgba(255, 255, 255, 0.07); }
+.timerbar .icon-btn[aria-pressed="true"] { background: var(--c); color: var(--ink); }
 
 .nav {
   position: fixed; z-index: 30; left: 0; right: 0; bottom: 0;
