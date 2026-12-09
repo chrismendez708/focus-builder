@@ -4,7 +4,7 @@
 import { uid, todayKey, addDays, startOfWeek, isDateKey, parseKey } from './utils.js';
 
 const STORAGE_KEY = 'focus-builder/data';
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const MINUTE = 60000;
 
 /** Habit colors, picked to sit well on the brown theme. */
@@ -29,8 +29,10 @@ function emptyData() {
     // goal: minutes per day (0 = no goal). books: its entries can say which book was read.
     // timer: how its timer last started: mode 'up' or 'down', count-down `minutes`, break pattern `intervalId` ('' = none).
     habits: [],    // { id, name, color, goal, books, timer: { mode, minutes, intervalId }, createdAt }
-    logs: [],      // { id, habitId, date: 'YYYY-MM-DD', minutes, note, scheduleId, bookId, createdAt }
-    practices: [], // { id, date, type, minutes, learned, change, scheduleId, createdAt }
+    // start/end: when it was done ('HH:MM', or both '' when only the minutes were entered).
+    // With them, minutes is the time from start to end (an end before the start is the next day).
+    logs: [],      // { id, habitId, date: 'YYYY-MM-DD', minutes, start, end, note, scheduleId, bookId, createdAt }
+    practices: [], // { id, date, type, minutes, start, end, learned, change, scheduleId, createdAt }
     // finishedOn is '' while reading. Time read is the minutes of the entries that name the book.
     books: [],     // { id, title, author, finishedOn: 'YYYY-MM-DD' or '', createdAt }
     intervals: DEFAULT_INTERVALS.map((i) => ({ ...i })), // { id, every, rest, createdAt }
@@ -42,7 +44,8 @@ function emptyData() {
     // plan: count down `total` minutes of focus, with a `rest`-minute break after every `every` minutes (null = count up).
     // skipMs: break time skipped. ended: a count-down reached its end and is waiting to be saved.
     timer: null,   // { habitId, practiceType, scheduleId, bookId, date, startedAt, accMs, runningSince, skipMs, plan, ended }
-    settings: { weekStart: 0, lastBackup: null },
+    // timeAs: how new habit entries (log) and practices take their time: 'minutes' or 'range' (start and end).
+    settings: { weekStart: 0, lastBackup: null, timeAs: { log: 'minutes', practice: 'minutes' } },
   };
 }
 // A log's or practice's scheduleId is the schedule it was begun or completed from (null if none).
@@ -53,6 +56,12 @@ const whole = (v) => Math.max(0, Math.round(Number(v) || 0));
 const upTo = (v, max) => Math.min(max, whole(v));
 const list = (v) => (Array.isArray(v) ? v : []);
 const ref = (v) => (v ? text(v, 64) : null);
+const clock = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
+/** An entry's start and end times, kept only as a pair. */
+const span = (v) => (clock(v.start) && clock(v.end) && v.start !== v.end
+  ? { start: v.start, end: v.end }
+  : { start: '', end: '' });
+const timeAs = (v) => (v === 'range' ? 'range' : 'minutes');
 
 /** Clean loaded or imported data so the rest of the app can trust its shape. */
 function normalize(raw) {
@@ -97,6 +106,7 @@ function normalize(raw) {
       habitId: l.habitId,
       date: l.date,
       minutes: upTo(l.minutes, 1440),
+      ...span(l),
       note: text(l.note),
       scheduleId: ref(l.scheduleId),
       bookId: bookRef(l.bookId),
@@ -114,6 +124,7 @@ function normalize(raw) {
       date: p.date,
       type: text(p.type, 40) || PRACTICE_TYPES[0],
       minutes: Math.min(1440, whole(p.minutes)),
+      ...span(p),
       learned: text(p.learned),
       change: text(p.change),
       scheduleId: ref(p.scheduleId),
@@ -132,7 +143,7 @@ function normalize(raw) {
         days: weekly ? days : [],
         date: s.date,
         until: weekly && isDateKey(s.until) && s.until >= s.date ? s.until : '',
-        time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) ? s.time : '',
+        time: clock(s.time),
         minutes: Math.min(1440, whole(s.minutes)),
         createdAt: whole(s.createdAt) || Date.now(),
       };
@@ -171,7 +182,11 @@ function normalize(raw) {
     intervals,
     schedules,
     timer,
-    settings: { weekStart: Number(s.weekStart) === 1 ? 1 : 0, lastBackup: whole(s.lastBackup) || null },
+    settings: {
+      weekStart: Number(s.weekStart) === 1 ? 1 : 0,
+      lastBackup: whole(s.lastBackup) || null,
+      timeAs: { log: timeAs(s.timeAs?.log), practice: timeAs(s.timeAs?.practice) },
+    },
   };
 }
 
@@ -247,6 +262,13 @@ export const logsFor = (habitId, date) => data.logs.filter((l) => l.habitId === 
 export const minutesFor = (habitId, date) => logsFor(habitId, date).reduce((sum, l) => sum + l.minutes, 0);
 /** A habit counts as done on a day if anything was logged for it that day. */
 export const isDone = (habitId, date) => data.logs.some((l) => l.habitId === habitId && l.date === date);
+
+/**
+ * Wrestling counts as one of your habits (a day with a practice is a day it's done) once you
+ * log or schedule a practice.
+ */
+export const tracksWrestling = () => data.practices.length > 0 || data.schedules.some((s) => !s.habitId);
+export const practicedOn = (date) => data.practices.some((p) => p.date === date);
 
 /** Map of date -> { minutes, count } for one habit. */
 export function habitDays(habitId) {
@@ -437,8 +459,8 @@ export function deleteHabit(id) {
 }
 
 // ---------- Habit entries
-export function addLog({ habitId, date, minutes = 0, note = '', scheduleId = null, bookId = null }) {
-  const log = { id: uid(), habitId, date, minutes, note, scheduleId, bookId, createdAt: Date.now() };
+export function addLog({ habitId, date, minutes = 0, start = '', end = '', note = '', scheduleId = null, bookId = null }) {
+  const log = { id: uid(), habitId, date, minutes, start, end, note, scheduleId, bookId, createdAt: Date.now() };
   data.logs.push(log);
   commit();
   return log;
@@ -485,7 +507,7 @@ export function toggleCheck(habitId, date) {
 // ---------- Wrestling practices
 export function addPractice(fields) {
   const practice = {
-    id: uid(), date: todayKey(), type: PRACTICE_TYPES[0], minutes: 0, learned: '', change: '', scheduleId: null,
+    id: uid(), date: todayKey(), type: PRACTICE_TYPES[0], minutes: 0, start: '', end: '', learned: '', change: '', scheduleId: null,
     ...fields,
     createdAt: Date.now(),
   };
@@ -668,7 +690,7 @@ export function finishTimer({ minutes, note = '', bookId }) {
   const t = data.timer;
   if (!t?.habitId) return null;
   const log = {
-    id: uid(), habitId: t.habitId, date: t.date, minutes, note, scheduleId: t.scheduleId,
+    id: uid(), habitId: t.habitId, date: t.date, minutes, start: '', end: '', note, scheduleId: t.scheduleId,
     bookId: bookId === undefined ? t.bookId : bookId,
     createdAt: Date.now(),
   };
@@ -683,7 +705,7 @@ export function finishPracticeTimer({ type, minutes, learned = '', change = '' }
   const t = data.timer;
   if (!t || t.habitId) return null;
   const practice = {
-    id: uid(), date: t.date, type: type || t.practiceType || PRACTICE_TYPES[0], minutes, learned, change,
+    id: uid(), date: t.date, type: type || t.practiceType || PRACTICE_TYPES[0], minutes, start: '', end: '', learned, change,
     scheduleId: t.scheduleId,
     createdAt: Date.now(),
   };

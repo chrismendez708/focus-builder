@@ -91,6 +91,32 @@ export function fmtTime(hhmm) {
 /** A moment (ms since 1970) as a clock time: "3:30 PM". */
 export const fmtTimeAt = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
+const clockMinutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Minutes from `start` to `end` ("HH:MM"). An end earlier than the start is on the next day. */
+export const spanMinutes = (start, end) => (clockMinutes(end) - clockMinutes(start) + 1440) % 1440;
+
+/** "4:00 – 5:30 PM" for a start and an end ("HH:MM"); one that ends the next day: "11:00 PM – 1:00 AM". */
+export function fmtTimeRange(start, end) {
+  if (end < start) return `${fmtTime(start)} – ${fmtTime(end)}`;
+  const at = (hhmm) => new Date(2026, 0, 1, Number(hhmm.slice(0, 2)), Number(hhmm.slice(3, 5)));
+  const fmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  return fmt.formatRange ? fmt.formatRange(at(start), at(end)) : `${fmtTime(start)} – ${fmtTime(end)}`;
+}
+
+/** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11 -> "11th", 22 -> "22nd" */
+export function ordinal(n) {
+  if (n % 100 >= 11 && n % 100 <= 13) return `${n}th`;
+  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+}
+
+/** How the date fields show a date: "Tue, Dec 8th, 2026". */
+export function fmtFieldDate(key) {
+  const d = parseKey(key);
+  const name = (opts) => d.toLocaleDateString('en-US', opts);
+  return `${name({ weekday: 'short' })}, ${name({ month: 'short' })} ${ordinal(d.getDate())}, ${d.getFullYear()}`;
+}
+
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 }

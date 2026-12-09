@@ -8,11 +8,12 @@ import {
   addBook, updateBook, deleteBook, restoreBook, ensureReadingHabit, bookTotals, readingBooks, finishedBooks, readingHabitFor,
   addInterval, deleteInterval, restoreInterval, planRounds,
   practicesByDate, minutesFor, startTimer, timerPhase, timerElapsed, pauseTimer, resumeTimer, clearTimer,
-  finishTimer, finishPracticeTimer,
+  finishTimer, finishPracticeTimer, setSetting,
 } from './store.js';
 import { openSheet, confirmDialog, toast, icon, isSheetOpen, closeSheet } from './ui.js';
 import {
-  esc, todayKey, isDateKey, fmtDate, fmtMin, fmtClock, fmtTimeAt, relDay, toInt, plural, weekdayName,
+  esc, todayKey, isDateKey, fmtDate, fmtFieldDate, fmtMin, fmtClock, fmtTimeAt, relDay, toInt, plural, weekdayName,
+  spanMinutes,
 } from './utils.js';
 import {
   ACCENT, GOLD, habitRow, practiceCard, agendaList, scheduleSubject, scheduleWhen, timerSubject, timerClock, timerRounds,
@@ -32,8 +33,8 @@ function trackDirty(form) {
 }
 
 /** Chips that fill a minutes field with one tap. */
-function minuteChips(name, values) {
-  return `<div class="quick">${values.map((v) =>
+function minuteChips(name, values, attrs = '') {
+  return `<div class="quick"${attrs}>${values.map((v) =>
     `<button type="button" class="chip sm" data-fill="${name}" data-value="${v}">${fmtMin(v)}</button>`).join('')}</div>`;
 }
 
@@ -94,6 +95,139 @@ function readDate(form) {
 
 const radio = (name, value, label, checked, attrs = '') =>
   `<label class="seg-opt"${attrs}><input type="radio" name="${name}" value="${esc(value)}"${checked ? ' checked' : ''}><span>${label}</span></label>`;
+
+// ---------- Date fields: they read "Tue, Dec 8th, 2026", and a tap or click opens the date picker.
+// The device's own date input sits invisibly on top of the text, so phones open their picker on a tap.
+const dateText = (value, empty) => (isDateKey(value)
+  ? esc(fmtFieldDate(value))
+  : `<span class="faint">${esc(empty)}</span>`);
+
+/** `optional` is what the field says while empty, for a date that can be left blank (it gets a clear button). */
+function dateField(name, value, { max = '', optional = '' } = {}) {
+  const empty = optional || 'Pick a date';
+  return `<span class="date-input" data-empty="${esc(empty)}">
+    <span class="date-text">${dateText(value, empty)}</span>
+    ${optional ? `<button type="button" class="date-clear" data-date-clear aria-label="Clear the date"${value ? '' : ' hidden'}>${icon('x')}</button>` : ''}
+    ${icon('calendar')}
+    <input name="${name}" type="date" value="${esc(value)}"${max ? ` max="${max}"` : ''}>
+  </span>`;
+}
+
+const isDateField = (el) => el instanceof HTMLInputElement && el.type === 'date' && Boolean(el.closest('.date-input'));
+
+function syncDateField(input) {
+  const box = input.closest('.date-input');
+  box.querySelector('.date-text').innerHTML = dateText(input.value, box.dataset.empty);
+  const clear = box.querySelector('[data-date-clear]');
+  if (clear) clear.hidden = !input.value;
+}
+
+function openDatePicker(input) {
+  try {
+    input.showPicker();
+  } catch {
+    // Not supported here: the browser has its own way to pick.
+  }
+}
+
+const mouse = matchMedia('(pointer: fine)');
+document.addEventListener('input', (e) => { if (isDateField(e.target)) syncDateField(e.target); });
+document.addEventListener('change', (e) => { if (isDateField(e.target)) syncDateField(e.target); });
+document.addEventListener('click', (e) => {
+  const clear = e.target.closest?.('[data-date-clear]');
+  if (clear) {
+    const input = clear.closest('.date-input').querySelector('input');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+  // With a mouse, a click anywhere on the field opens the picker (a tap on a phone already does).
+  if (mouse.matches && isDateField(e.target)) openDatePicker(e.target);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== ' ' || !isDateField(e.target)) return;
+  e.preventDefault();
+  openDatePicker(e.target);
+});
+
+// ---------- Time spent: a number of minutes, or when you started and finished
+/**
+ * Minutes (with quick picks), or a start and an end time that work the minutes out.
+ * `range` starts on start-and-end; `note` follows the label.
+ */
+function timeSpentFields(v, { range, chips, note = '' }) {
+  return `
+    <fieldset class="field">
+      <legend class="field-label">Time spent${note ? ` <em>${note}</em>` : ''}</legend>
+      <div class="seg seg-pick">
+        ${radio('timeAs', 'minutes', 'Minutes', !range)}
+        ${radio('timeAs', 'range', 'Start and end', range)}
+      </div>
+      <input name="minutes" type="number" inputmode="numeric" min="0" max="1440" placeholder="Minutes" aria-label="Minutes"
+        value="${v.minutes || ''}" data-time="minutes">
+      <div class="field-row" data-time="range">
+        <label class="field"><span class="field-label">Start</span><input name="start" type="time" value="${v.start || ''}"></label>
+        <label class="field"><span class="field-label">End</span><input name="end" type="time" value="${v.end || ''}"></label>
+      </div>
+      <p class="time-total" data-time-total hidden></p>
+    </fieldset>
+    ${minuteChips('minutes', chips, ' data-time="minutes"')}`;
+}
+
+const timeAsRange = (form) => form.querySelector('input[name="timeAs"]:checked')?.value === 'range';
+
+/** Shows the inputs for the chosen way, and works out the time from start to end as they change. */
+function wireTimeSpent(form) {
+  const total = form.querySelector('[data-time-total]');
+  const times = () => [field(form, 'start').value, field(form, 'end').value];
+  const sync = () => {
+    const range = timeAsRange(form);
+    form.querySelectorAll('[data-time]').forEach((el) => { el.hidden = (el.dataset.time === 'range') !== range; });
+    const [start, end] = times();
+    total.hidden = !(range && start && end && start !== end);
+    if (!total.hidden) {
+      total.innerHTML = `That’s <b>${fmtMin(spanMinutes(start, end))}</b>${end < start ? ', ending the next day' : ''}`;
+    }
+  };
+  sync();
+  form.addEventListener('input', sync);
+  form.addEventListener('change', (e) => {
+    // Going back to minutes keeps what start to end came to.
+    const [start, end] = times();
+    if (e.target.name === 'timeAs' && !timeAsRange(form) && start && end && start !== end) {
+      field(form, 'minutes').value = spanMinutes(start, end);
+    }
+    sync();
+  });
+}
+
+/** { minutes, start, end } from the Time spent fields, or null after pointing out what's missing. */
+function readTimeSpent(form) {
+  if (!timeAsRange(form)) return { minutes: toInt(field(form, 'minutes').value || 0, 0, 1440), start: '', end: '' };
+  const start = field(form, 'start').value;
+  const end = field(form, 'end').value;
+  if (!start && !end) return { minutes: 0, start: '', end: '' };
+  if (!start) {
+    showError(form, 'start', 'When did you start?');
+    return null;
+  }
+  if (!end) {
+    showError(form, 'end', 'When did you finish?');
+    return null;
+  }
+  if (start === end) {
+    showError(form, 'end', 'Pick a time after the start.');
+    return null;
+  }
+  return { minutes: spanMinutes(start, end), start, end };
+}
+
+/** New entries of this kind ('log' or 'practice') start the way time was entered last. */
+function rememberTimeAs(kind, form) {
+  const as = timeAsRange(form) ? 'range' : 'minutes';
+  if (data.settings.timeAs[kind] !== as) setSetting('timeAs', { ...data.settings.timeAs, [kind]: as });
+}
 
 /** Options for picking a book: "No book", the books being read, then finished ones. */
 function bookOptions(selected) {
@@ -229,9 +363,12 @@ export function openLogForm({ habitId, date, log, bookId } = {}) {
     habitId: getHabit(habitId) ? habitId : data.habits[0].id,
     date: date || todayKey(),
     minutes: 0,
+    start: '',
+    end: '',
     note: '',
     bookId: getBook(bookId) ? bookId : readingBooks()[0]?.id || null,
   };
+  const range = log ? Boolean(log.start) : data.settings.timeAs.log === 'range';
   let state;
   const sheet = openSheet({
     title: log ? 'Edit entry' : 'Log habit',
@@ -250,13 +387,9 @@ export function openLogForm({ habitId, date, log, bookId } = {}) {
         </label>` : ''}
         <label class="field">
           <span class="field-label">Date</span>
-          <input name="date" type="date" max="${todayKey()}" value="${v.date}">
+          ${dateField('date', v.date, { max: todayKey() })}
         </label>
-        <label class="field">
-          <span class="field-label">Time spent <em>minutes · leave blank to just check it off</em></span>
-          <input name="minutes" type="number" inputmode="numeric" min="0" max="1440" placeholder="0" value="${v.minutes || ''}">
-        </label>
-        ${minuteChips('minutes', [15, 30, 45, 60, 90])}
+        ${timeSpentFields(v, { range, chips: [15, 30, 45, 60, 90], note: 'leave blank to just check it off' })}
         <label class="field">
           <span class="field-label">Note <em>optional</em></span>
           <textarea name="note" rows="2" placeholder="How did it go?">${esc(v.note)}</textarea>
@@ -270,14 +403,17 @@ export function openLogForm({ habitId, date, log, bookId } = {}) {
       const form = body.querySelector('form');
       state = trackDirty(form);
       wireMinuteChips(form, state);
+      wireTimeSpent(form);
       autoGrow(form);
-      // The book picker shows for habits that track books.
+      // The book picker shows for habits that track books, and the form takes on the habit's color.
       const bookField = form.querySelector('[data-book-field]');
-      const syncBook = () => {
-        if (bookField) bookField.hidden = !getHabit(field(form, 'habitId').value)?.books;
+      const syncHabit = () => {
+        const h = getHabit(field(form, 'habitId').value);
+        if (bookField) bookField.hidden = !h?.books;
+        form.style.setProperty('--pick', h?.color || ACCENT);
       };
-      syncBook();
-      field(form, 'habitId').addEventListener('change', syncBook);
+      syncHabit();
+      field(form, 'habitId').addEventListener('change', syncHabit);
       form.addEventListener('click', (e) => {
         if (!e.target.closest('[data-role="delete"]')) return;
         const removed = { ...log };
@@ -289,16 +425,19 @@ export function openLogForm({ habitId, date, log, bookId } = {}) {
         e.preventDefault();
         const day = readDate(form);
         if (!day) return;
+        const time = readTimeSpent(form);
+        if (!time) return;
         const habitId = field(form, 'habitId').value;
         let book = log && log.habitId === habitId ? log.bookId : null;
         if (bookField && !bookField.hidden) book = field(form, 'bookId').value || null;
         const next = {
           habitId,
           date: day,
-          minutes: toInt(field(form, 'minutes').value || 0, 0, 1440),
+          ...time,
           note: field(form, 'note').value.trim(),
           bookId: book,
         };
+        if (!log || timeAsRange(form) !== range) rememberTimeAs('log', form);
         if (log) updateLog(log.id, next);
         else addLog(next);
         sheet.close();
@@ -315,13 +454,17 @@ export function openLogForm({ habitId, date, log, bookId } = {}) {
 // ---------- Wrestling practice form
 export function openPracticeForm({ practice, date } = {}) {
   const last = practicesByDate().at(-1);
+  // Practices are usually the same length at the same time, so a new one starts from the last one.
   const v = practice || {
     date: date || todayKey(),
     type: PRACTICE_TYPES[0],
-    minutes: last?.minutes || 0, // practices are usually the same length, so start from the last one
+    minutes: last?.minutes || 0,
+    start: last?.start || '',
+    end: last?.end || '',
     learned: '',
     change: '',
   };
+  const range = practice ? Boolean(practice.start) : data.settings.timeAs.practice === 'range';
   const types = PRACTICE_TYPES.includes(v.type) ? PRACTICE_TYPES : [...PRACTICE_TYPES, v.type];
   let state;
   const sheet = openSheet({
@@ -333,17 +476,11 @@ export function openPracticeForm({ practice, date } = {}) {
           <legend class="field-label">Type</legend>
           <div class="seg">${types.map((t) => radio('type', t, esc(t), t === v.type)).join('')}</div>
         </fieldset>
-        <div class="field-row">
-          <label class="field">
-            <span class="field-label">Date</span>
-            <input name="date" type="date" max="${todayKey()}" value="${v.date}">
-          </label>
-          <label class="field">
-            <span class="field-label">Minutes</span>
-            <input name="minutes" type="number" inputmode="numeric" min="0" max="1440" placeholder="—" value="${v.minutes || ''}">
-          </label>
-        </div>
-        ${minuteChips('minutes', [60, 90, 120, 150])}
+        <label class="field">
+          <span class="field-label">Date</span>
+          ${dateField('date', v.date, { max: todayKey() })}
+        </label>
+        ${timeSpentFields(v, { range, chips: [60, 90, 120, 150] })}
         <label class="field">
           <span class="field-label">What I learned</span>
           <textarea name="learned" rows="3" placeholder="New moves, details that clicked, what the coaches said…">${esc(v.learned)}</textarea>
@@ -361,6 +498,7 @@ export function openPracticeForm({ practice, date } = {}) {
       const form = body.querySelector('form');
       state = trackDirty(form);
       wireMinuteChips(form, state);
+      wireTimeSpent(form);
       autoGrow(form);
       form.addEventListener('click', (e) => {
         if (!e.target.closest('[data-role="delete"]')) return;
@@ -373,13 +511,16 @@ export function openPracticeForm({ practice, date } = {}) {
         e.preventDefault();
         const day = readDate(form);
         if (!day) return;
+        const time = readTimeSpent(form);
+        if (!time) return;
         const next = {
           date: day,
           type: field(form, 'type').value || PRACTICE_TYPES[0],
-          minutes: toInt(field(form, 'minutes').value || 0, 0, 1440),
+          ...time,
           learned: field(form, 'learned').value.trim(),
           change: field(form, 'change').value.trim(),
         };
+        if (!practice || timeAsRange(form) !== range) rememberTimeAs('practice', form);
         let id = practice?.id;
         if (practice) updatePractice(id, next);
         else id = addPractice(next).id;
@@ -474,7 +615,7 @@ export function openScheduleForm({ schedule = null, date = '', kind = '' } = {})
         </fieldset>
         <label class="field" data-show="once">
           <span class="field-label">Date</span>
-          <input name="date" type="date" value="${weekly ? start : v.date}">
+          ${dateField('date', weekly ? start : v.date)}
         </label>
         <fieldset class="field" data-show="weekly">
           <legend class="field-label">Days</legend>
@@ -482,16 +623,14 @@ export function openScheduleForm({ schedule = null, date = '', kind = '' } = {})
             <label class="day-opt"><input type="checkbox" name="days" value="${d}"${v.days.includes(d) ? ' checked' : ''} aria-label="${weekdayName(d, 'long')}"><span aria-hidden="true">${weekdayName(d)}</span></label>`).join('')}
           </div>
         </fieldset>
-        <div class="field-row" data-show="weekly">
-          <label class="field">
-            <span class="field-label">Starts</span>
-            <input name="start" type="date" value="${weekly ? v.date : start}">
-          </label>
-          <label class="field">
-            <span class="field-label">Ends <em>optional</em></span>
-            <input name="until" type="date" value="${v.until}">
-          </label>
-        </div>
+        <label class="field" data-show="weekly">
+          <span class="field-label">Starts</span>
+          ${dateField('start', weekly ? v.date : start)}
+        </label>
+        <label class="field" data-show="weekly">
+          <span class="field-label">Ends <em>optional</em></span>
+          ${dateField('until', v.until, { optional: 'No end date' })}
+        </label>
         <div class="field-row">
           <label class="field">
             <span class="field-label">Time <em>optional</em></span>
@@ -956,7 +1095,7 @@ export function openBookForm(book = null) {
         </label>
         <label class="field">
           <span class="field-label">Finished on <em>leave blank while you’re reading it</em></span>
-          <input name="finishedOn" type="date" max="${todayKey()}" value="${book?.finishedOn || ''}">
+          ${dateField('finishedOn', book?.finishedOn || '', { max: todayKey(), optional: 'Still reading' })}
         </label>
         <div class="form-actions">
           ${book ? '<button type="button" class="btn danger-ghost" data-role="delete">Delete</button>' : ''}

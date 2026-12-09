@@ -9,6 +9,12 @@ keeps your data on your device.
 - **Today**: check off habits with one tap, log time, or start a focus timer. Shows your progress
   for the day, streaks, what's scheduled today, and the "work on next practice" note from your
   last wrestling practice.
+  - Wrestling counts as one of your habits: it's done for the day once you log a practice, here
+    and on the calendar.
+- **Logging time** (a habit entry or a practice): type the minutes, or pick **Start and end** and
+  enter when you started and finished; it works out the time spent (an end before the start
+  counts as the next day). Each form starts the way you used last.
+  - Date fields read like "Tue, Dec 8th, 2026". Click or tap one to pick a date.
 - **Schedule** (the button at the top of Today): plan wrestling practices or any habit, one time or
   every week on chosen days, with an optional time and planned length.
   - Scheduled items are never marked done on their own. **Begin** starts the timer for it (a
@@ -28,7 +34,8 @@ keeps your data on your device.
   - Each habit remembers how you last started it. Set its default under **Timer** in the habit.
   - **Pop out** (Chrome or Edge on a computer): the button on the timer bar or on the focus screen
     opens a small window that stays on top of other apps, with the time, pause and **Skip break**.
-- **Calendar**: a square for every day, colored in when you did your habits (brighter = more).
+- **Calendar**: a square for every day, colored in when you did your habits (brighter = more of
+  them, with a practice counting as one).
   - **Month** shows the dates and the time spent each day. It goes up to a year ahead.
   - **Year** zooms out to a GitHub-style overview of whole years. Click a month name to zoom back in.
   - Tap any day to expand it and see which habits you did and for how long, plus wrestling.

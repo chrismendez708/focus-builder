@@ -2,7 +2,7 @@
 // Month shows the dates and time spent; Year zooms out to a GitHub-style overview.
 // Tap any day to expand it and see which habits were done that day and for how long.
 // Scheduled items never mark the squares: they show only in a tapped day (later days included).
-import { data, getHabit, habitStreaks, dayAgenda } from '../store.js';
+import { data, getHabit, habitStreaks, dayAgenda, tracksWrestling } from '../store.js';
 import {
   esc, todayKey, pad, parseKey, dateKey, addDays, startOfWeek, daysBetween, fmtMin, fmtMinShort, weekdayName, plural,
 } from '../utils.js';
@@ -77,7 +77,7 @@ export function render() {
 
 // ---------- Scoring: how strongly to color each day
 
-/** Returns date -> { level 0–4, minutes, count, practice, text } for the current filter. */
+/** Returns date -> { level 0–4, minutes, count, text } for the current filter. */
 function scorer() {
   const habitDays = new Map(); // date -> Map(habitId -> minutes)
   for (const l of data.logs) {
@@ -92,14 +92,14 @@ function scorer() {
     day.minutes += p.minutes;
     practiceDays.set(p.date, day);
   }
-  const none = { level: 0, minutes: 0, count: 0, practice: false, text: 'nothing logged' };
+  const none = { level: 0, minutes: 0, count: 0, text: 'nothing logged' };
 
   if (filter === 'wrestling') {
     return (key) => {
       const p = practiceDays.get(key);
       if (!p) return none;
       return {
-        level: 4, minutes: p.minutes, count: p.count, practice: true,
+        level: 4, minutes: p.minutes, count: p.count,
         text: `${plural(p.count, 'practice')}${p.minutes ? `, ${fmtMin(p.minutes)}` : ''}`,
       };
     };
@@ -107,18 +107,23 @@ function scorer() {
 
   if (filter === 'all') {
     // Brighter = more of your habits done that day; full color = all of them.
-    const total = data.habits.length;
+    // Wrestling counts as one of them: a day with a practice is a day it's done.
+    const total = data.habits.length + (tracksWrestling() ? 1 : 0);
     return (key) => {
       const day = habitDays.get(key);
-      const practice = practiceDays.has(key);
-      if (!day) return practice ? { ...none, practice, text: 'practice' } : none;
+      const p = practiceDays.get(key);
+      let count = day ? day.size : 0;
       let minutes = 0;
-      day.forEach((m) => { minutes += m; });
-      const count = day.size;
+      day?.forEach((m) => { minutes += m; });
+      if (p) {
+        count += 1;
+        minutes += p.minutes;
+      }
+      if (!count) return none;
       const level = count >= total ? 4 : Math.max(1, Math.min(3, Math.ceil((3 * count) / total)));
       return {
-        level, minutes, count, practice,
-        text: `${count} of ${plural(total, 'habit')}${minutes ? `, ${fmtMin(minutes)}` : ''}${practice ? ', practice' : ''}`,
+        level, minutes, count,
+        text: `${count} of ${plural(total, 'habit')}${minutes ? `, ${fmtMin(minutes)}` : ''}`,
       };
     };
   }
@@ -136,7 +141,7 @@ function scorer() {
     if (minutes === undefined) return none;
     let level = checkLevel;
     if (minutes) level = minutes >= full ? 4 : 1 + Math.floor((3 * minutes) / full);
-    return { level, minutes, count: 1, practice: false, text: minutes ? fmtMin(minutes) : 'done' };
+    return { level, minutes, count: 1, text: minutes ? fmtMin(minutes) : 'done' };
   };
 }
 
@@ -188,7 +193,7 @@ function monthView(score, today) {
       </div>
       <div class="mgrid">${grid}</div>
       <div class="cal-foot">
-        ${legend(true)}
+        ${legend()}
         ${month !== current ? '<button type="button" class="text-btn" data-action="cal:today">Back to this month</button>' : ''}
       </div>
     </section>
@@ -210,7 +215,7 @@ function monthCell(key, score, today) {
   const label = `${longDate}: ${s.text}`;
   return `<button type="button" class="cell l${s.level}${key === today ? ' today' : ''}${key === selected ? ' sel' : ''}"
     data-action="cal:pick" data-date="${key}" aria-expanded="${key === selected}" aria-label="${esc(label)}">
-    <span class="num">${day}</span>${s.practice && filter === 'all' ? '<i class="pmark"></i>' : ''}${s.minutes ? `<span class="mins">${fmtMinShort(s.minutes)}</span>` : ''}
+    <span class="num">${day}</span>${s.minutes ? `<span class="mins">${fmtMinShort(s.minutes)}</span>` : ''}
   </button>`;
 }
 
@@ -296,7 +301,7 @@ function yearCard(year, score, today, showLegend) {
     <div class="yhead"><h2>${year}</h2><span>${summary}</span></div>
     ${parts.map(([start, end]) => graph(start, end, score, today)
       + (selected && selected >= start && selected <= end ? expansion(selected) : '')).join('')}
-    ${showLegend ? `<div class="cal-foot">${legend(false)}</div>` : ''}
+    ${showLegend ? `<div class="cal-foot">${legend()}</div>` : ''}
   </section>`;
 }
 
@@ -361,14 +366,13 @@ function filterChips() {
   }).join('')}</div>`;
 }
 
-function legend(inMonth) {
+function legend() {
   const scale = [0, 1, 2, 3, 4].map((l) => `<i class="l${l}"></i>`).join('');
   let hint = 'Colored = a practice day';
   if (filter === 'all') hint = 'Brighter = more of your habits done';
   else if (filter !== 'wrestling') hint = 'Brighter = more time';
   return `<div class="legend">
     <span class="legend-scale">Less ${scale} More</span>
-    ${inMonth && filter === 'all' ? '<span class="legend-item"><i class="pmark"></i>Practice</span>' : ''}
     <span class="legend-hint">${hint}</span>
   </div>`;
 }

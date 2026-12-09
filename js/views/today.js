@@ -1,13 +1,16 @@
 // Today: what's scheduled, checking off habits, starting a focus timer, and logging wrestling practice.
-import { data, isDone, practiceStats, practicesByDate, latestFocusNote, dayAgenda } from '../store.js';
+import {
+  data, isDone, practiceStats, practicesByDate, latestFocusNote, dayAgenda, tracksWrestling, practicedOn,
+} from '../store.js';
 import { esc, todayKey, fmtDate, fmtMin, relDay } from '../utils.js';
 import { icon } from '../ui.js';
-import { habitRow, habitSuggestions, agendaList } from './shared.js';
+import { GOLD, habitRow, habitSuggestions, agendaList } from './shared.js';
 
 export function render() {
   const today = todayKey();
   const habits = data.habits;
-  const minutes = data.logs.reduce((sum, l) => (l.date === today ? sum + l.minutes : sum), 0);
+  const onToday = (sum, entry) => (entry.date === today ? sum + entry.minutes : sum);
+  const minutes = data.logs.reduce(onToday, 0) + data.practices.reduce(onToday, 0);
 
   return `
     <header class="view-head">
@@ -18,7 +21,7 @@ export function render() {
       <button type="button" class="btn sm" data-action="sched:open">${icon('clock')} Schedule</button>
     </header>
 
-    ${habits.length ? summary(habits, today, minutes) : ''}
+    ${habits.length || tracksWrestling() ? summary(habits, today, minutes) : ''}
 
     <div class="today-cols">
       <div class="today-main">
@@ -39,12 +42,17 @@ export function render() {
     </div>`;
 }
 
-/** "2 of 4 done" with one bar segment per habit, filled in that habit's color once it's done. */
+/**
+ * "2 of 4 done" with one bar segment per habit, filled in that habit's color once it's done.
+ * Wrestling counts as one of them, done once there's a practice today.
+ */
 function summary(habits, today, minutes) {
-  const doneCount = habits.filter((h) => isDone(h.id, today)).length;
-  let title = `${doneCount} of ${habits.length} done`;
-  if (doneCount === habits.length) title = habits.length === 1 ? 'Done for today' : `All ${habits.length} habits done`;
-  const segments = habits.map((h) => `<i${isDone(h.id, today) ? ` style="background:${h.color}"` : ''}></i>`).join('');
+  const items = habits.map((h) => ({ color: h.color, done: isDone(h.id, today) }));
+  if (tracksWrestling()) items.push({ color: GOLD, done: practicedOn(today) });
+  const doneCount = items.filter((it) => it.done).length;
+  let title = `${doneCount} of ${items.length} done`;
+  if (doneCount === items.length) title = items.length === 1 ? 'Done for today' : `All ${items.length} habits done`;
+  const segments = items.map((it) => `<i${it.done ? ` style="background:${it.color}"` : ''}></i>`).join('');
   return `<section class="summary">
     <div class="summary-text">
       <p class="summary-title">${title}</p>

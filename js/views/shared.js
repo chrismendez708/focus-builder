@@ -1,8 +1,11 @@
 // Pieces of UI used on more than one screen.
 import {
   data, getHabit, getBook, minutesFor, isDone, habitStreaks, logsFor, practicesByDate, dayAgenda, readingBooks, planRounds,
+  tracksWrestling,
 } from '../store.js';
-import { esc, fmtMin, fmtTime, fmtClock, todayKey, relDay, fmtDate, mixHex, plural, weekdayName } from '../utils.js';
+import {
+  esc, fmtMin, fmtTime, fmtTimeRange, fmtClock, todayKey, relDay, fmtDate, mixHex, plural, weekdayName,
+} from '../utils.js';
 import { icon } from '../ui.js';
 
 // Theme colors JavaScript needs (keep them the same as the top of css/styles.css).
@@ -79,7 +82,7 @@ function entryList(h, date) {
   const items = logsFor(h.id, date).filter((l) => l.minutes || l.note || l.bookId);
   if (!items.length) return '';
   return `<ul class="entries">${items.map((l) => {
-    const text = [getBook(l.bookId)?.title, l.note].filter(Boolean).join(' · ');
+    const text = [l.start ? fmtTimeRange(l.start, l.end) : '', getBook(l.bookId)?.title, l.note].filter(Boolean).join(' · ');
     return `
     <li><button type="button" class="entry" data-action="log:edit" data-id="${esc(l.id)}"
       aria-label="Edit ${esc(h.name)} entry: ${l.minutes ? fmtMin(l.minutes) : 'no time'}${text ? `, ${esc(text)}` : ''}">
@@ -97,9 +100,12 @@ export function practiceCard(p, number) {
     p.learned ? `<div class="note learned"><span class="note-label">What I learned</span><p>${esc(p.learned)}</p></div>` : '',
     p.change ? `<div class="note change"><span class="note-label">What I need to change</span><p>${esc(p.change)}</p></div>` : '',
   ].join('');
+  // Each part stays on one line, so a narrow card wraps only between them.
+  const when = [p.start ? fmtTimeRange(p.start, p.end) : '', p.minutes ? fmtMin(p.minutes) : '']
+    .filter(Boolean).map((part) => ` · <span>${esc(part)}</span>`).join('');
   return `<article class="practice">
     <header class="practice-head">
-      <div class="practice-when"><b>${esc(relDay(p.date))}</b>${p.minutes ? `<span> · ${fmtMin(p.minutes)}</span>` : ''}</div>
+      <div class="practice-when"><b>${esc(relDay(p.date))}</b>${when}</div>
       <span class="badge">${esc(p.type)}</span>
       ${number ? `<span class="practice-num">#${number}</span>` : ''}
       <button type="button" class="icon-btn sm ghost" data-action="practice:edit" data-id="${esc(p.id)}" aria-label="Edit practice">${icon('edit')}</button>
@@ -282,10 +288,15 @@ export function dayDetail(date) {
       ${p.change ? `<span class="dl-note">To change: ${esc(p.change)}</span>` : ''}
     </li>`).join('');
 
+  // Wrestling counts as one of the habits: done on a day with a practice.
+  const total = minutes + practices.reduce((sum, p) => sum + p.minutes, 0);
   const parts = [];
-  if (done.length) parts.push(`${plural(done.length, 'habit')}${minutes ? ` · ${fmtMin(minutes)}` : ''}`);
+  if (done.length) parts.push(plural(done.length, 'habit'));
   if (practices.length) parts.push(plural(practices.length, 'practice'));
-  const empty = !parts.length;
+  if (total) parts.push(fmtMin(total));
+  const empty = !done.length && !practices.length;
+  const notDone = missed.map((h) => h.name);
+  if (!practices.length && tracksWrestling()) notDone.push('Wrestling');
 
   return `<div class="detail">
     <div class="detail-head">
@@ -296,7 +307,7 @@ export function dayDetail(date) {
       <button type="button" class="btn sm" data-action="day:open" data-date="${date}">${empty ? `${icon('plus')} Log` : `${icon('edit')} Edit`}</button>
     </div>
     ${empty ? '' : `<ul class="dl">${habitItems}${practiceItems}</ul>`}
-    ${missed.length && done.length ? `<p class="dl-missed">Not done: ${missed.map((h) => esc(h.name)).join(', ')}</p>` : ''}
+    ${notDone.length && !empty ? `<p class="dl-missed">Not done: ${notDone.map(esc).join(', ')}</p>` : ''}
     ${open.length ? `<div class="dl-section"><p class="dl-label">Scheduled</p>${agendaList(open)}</div>` : ''}
   </div>`;
 }

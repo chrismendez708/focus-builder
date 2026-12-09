@@ -254,8 +254,6 @@ body.has-timer .app { padding-bottom: calc(var(--tabbar-h) + var(--safe-b) + 104
 button.cell:active { transform: scale(0.93); }
 .cell .num { position: absolute; top: 5px; left: 6px; font-size: 12px; font-weight: 650; line-height: 1; }
 .cell .mins { position: absolute; right: 5px; bottom: 5px; font-size: 10px; font-weight: 700; line-height: 1; opacity: 0.85; }
-.pmark { display: inline-block; width: 6px; height: 6px; border-radius: 1.5px; background: var(--gold); }
-.cell .pmark { position: absolute; top: 5px; right: 5px; }
 .cell.l1 { background: var(--l1); color: var(--text); }
 .cell.l2 { background: var(--l2); color: var(--text); }
 .cell.l3 { background: var(--l3); color: var(--ink); }
@@ -340,8 +338,6 @@ button.cell:active { transform: scale(0.93); }
 .legend-scale .l2 { background: var(--l2); }
 .legend-scale .l3 { background: var(--l3); }
 .legend-scale .l4 { background: var(--l4); }
-.legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.legend-item .pmark { width: 8px; height: 8px; border-radius: 2px; }
 .legend-hint { color: var(--faint); }
 
 .stat-row { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
@@ -390,6 +386,7 @@ button.cell:active { transform: scale(0.93); }
 .practice-head { display: flex; align-items: center; gap: 8px; }
 .practice-when { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; }
 .practice-when b { color: var(--text); font-size: 15px; }
+.practice-when span { white-space: nowrap; }
 .badge { padding: 3px 8px; border-radius: 5px; background: rgba(226, 177, 91, 0.14); color: var(--gold); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .practice-num { color: var(--faint); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .note { display: grid; gap: 3px; padding-left: 11px; border-left: 2px solid var(--accent); }
@@ -563,6 +560,30 @@ input:focus, select:focus, textarea:focus { border-color: rgba(95, 183, 162, 0.7
 .invalid { border-color: var(--danger) !important; }
 .field-error { color: var(--danger); font-size: 13px; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.time-total { color: var(--muted); font-size: 13px; }
+.time-total b { color: var(--text); font-weight: 600; }
+
+/* Date fields read "Tue, Dec 8th, 2026". The device's date input lies invisibly on top, so a tap opens its picker. */
+.date-input {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 0 12px;
+  border: 1px solid var(--line-2); border-radius: var(--r);
+  background: var(--surface-2); color: var(--text); font-size: 16px;
+}
+.date-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.date-input > .ic { flex: none; width: 18px; height: 18px; color: var(--muted); }
+.date-input input { position: absolute; inset: 0; z-index: 1; opacity: 0; cursor: pointer; }
+.date-input:focus-within { border-color: rgba(95, 183, 162, 0.75); box-shadow: 0 0 0 3px rgba(95, 183, 162, 0.2); }
+.date-input:has(.invalid) { border-color: var(--danger); }
+.date-clear {
+  position: relative; z-index: 2; flex: none;
+  display: grid; place-items: center; width: 30px; height: 30px; margin-right: -6px; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer;
+}
+.date-clear .ic { width: 16px; height: 16px; }
+@media (hover: hover) {
+  .date-clear:hover { background: var(--surface-3); color: var(--text); }
+}
 .form-actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 
 .swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; justify-items: center; }
